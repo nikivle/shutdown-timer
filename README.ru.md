@@ -68,6 +68,12 @@ Get-FileHash .\ShutdownTimer.exe -Algorithm SHA256
 
 [Окно и команды](src/ShutdownTimer.cs) · [Расчёт графика и настройки](src/Schedule.cs) · [Тесты](tests/Verify.cs)
 
+## Выпуск новой версии
+
+1. Обновите версии сборки, файла и надпись в окне в `src/ShutdownTimer.cs`, а также версию в `src/timer.manifest`. Добавьте раздел `## X.Y.Z` в [CHANGELOG.md](CHANGELOG.md).
+2. Отправьте коммит в `main`. Для пробного выпуска запустите [Windows build and tests](https://github.com/nikivle/shutdown-timer/actions/workflows/windows.yml) вручную на `main` и отметьте проверку во временном черновике. После проверки файлов сценарий удалит свой черновик.
+3. На проверенном коммите выполните `git tag vX.Y.Z` и `git push origin vX.Y.Z`, подставив новый номер версии. GitHub Actions соберёт и протестирует программу, сверит версию и SHA-256 трёх загруженных файлов, затем опубликует релиз с описанием из истории изменений.
+
 ## Лицензия
 
 © 2026 [nikivle](https://github.com/nikivle) · [MIT](LICENSE).

@@ -4,6 +4,11 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      preview_release:
+        description: Test uploads in a temporary draft on main, then remove it
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -13,7 +18,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - name: Compile the timer and run tests with mock system commands
@@ -25,7 +30,7 @@ jobs:
           $hash = (Get-FileHash bin/ShutdownTimer.exe -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  ShutdownTimer.exe" | Set-Content bin/SHA256SUMS.txt -Encoding ascii
           Copy-Item LICENSE bin/LICENSE
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ShutdownTimer-Windows
           path: |
@@ -33,3 +38,32 @@ jobs:
             bin/SHA256SUMS.txt
             bin/LICENSE
           if-no-files-found: error
+
+  release:
+    needs: test
+    if: >-
+      (github.event_name == 'push' && !github.event.deleted && startsWith(github.ref, 'refs/tags/v')) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.preview_release)
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency: shutdown-timer-release
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ShutdownTimer-Windows
+          path: bin
+      - name: Verify uploads and publish only on a version tag
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+            ./.github/release.ps1 -Preview
+          } else {
+            ./.github/release.ps1 -Tag $env:GITHUB_REF_NAME
+          }

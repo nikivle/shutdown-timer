@@ -2,7 +2,7 @@
 
 [Русский](README.ru.md) · [MIT](LICENSE) · [Changelog](CHANGELOG.md) · [@nikivle](https://github.com/nikivle)
 
-![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-245fba) ![Version 1.2.0](https://img.shields.io/badge/version-1.2.0-267558) ![License MIT](https://img.shields.io/badge/license-MIT-5747a8) [![Windows build and tests](https://github.com/nikivle/shutdown-timer/actions/workflows/windows.yml/badge.svg)](https://github.com/nikivle/shutdown-timer/actions/workflows/windows.yml) [![Downloads](https://img.shields.io/github/downloads/nikivle/shutdown-timer/total)](https://github.com/nikivle/shutdown-timer/releases)
+![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-245fba) ![Latest version](https://img.shields.io/github/v/release/nikivle/shutdown-timer?color=267558) ![License MIT](https://img.shields.io/badge/license-MIT-5747a8) [![Windows build and tests](https://github.com/nikivle/shutdown-timer/actions/workflows/windows.yml/badge.svg)](https://github.com/nikivle/shutdown-timer/actions/workflows/windows.yml) [![Downloads](https://img.shields.io/github/downloads/nikivle/shutdown-timer/total)](https://github.com/nikivle/shutdown-timer/releases)
 
 Shut down in 30 minutes, at a specific local time, or every weekday at 23:30. A single portable EXE with a countdown, a one-minute warning and optional sleep prevention.
 
@@ -52,6 +52,12 @@ Get-FileHash .\bin\ShutdownTimer.exe -Algorithm SHA256
 ```
 
 The output is `bin\ShutdownTimer.exe`. Tests use mock shutdown, startup and power commands. CI builds the executable and runs the tests on Windows. Checksums identify individual binaries, so compare a downloaded EXE with its own release checksum.
+
+## Publishing a release
+
+1. Update the assembly, file and displayed versions in `src/ShutdownTimer.cs` and the version in `src/timer.manifest`. Add a `## X.Y.Z` section to [CHANGELOG.md](CHANGELOG.md).
+2. Push the commit to `main`. For a rehearsal, run [Windows build and tests](https://github.com/nikivle/shutdown-timer/actions/workflows/windows.yml) manually on `main` with the temporary draft option selected. It verifies the uploads and removes its own draft.
+3. From the tested commit, run `git tag vX.Y.Z` and `git push origin vX.Y.Z` with the new version. GitHub Actions builds and tests that tag, checks the version and the SHA-256 of all three uploads, then publishes the release with the matching changelog entry.
 
 ## License
 
