@@ -1,0 +1,35 @@
+name: Windows build and tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile the timer and run tests with mock system commands
+        shell: cmd
+        run: call build.cmd test
+      - name: Calculate SHA-256
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash bin/ShutdownTimer.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  ShutdownTimer.exe" | Set-Content bin/SHA256SUMS.txt -Encoding ascii
+          Copy-Item LICENSE bin/LICENSE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ShutdownTimer-Windows
+          path: |
+            bin/ShutdownTimer.exe
+            bin/SHA256SUMS.txt
+            bin/LICENSE
+          if-no-files-found: error
