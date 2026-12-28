@@ -290,6 +290,7 @@ internal sealed class TimerWindow : ScaledWindow
         AddLabel(hourUnit, Language.Get("H"), muted);
         AddLabel(minuteUnit, Language.Get("M"), muted);
         AddLabel(colon, ":", ink);
+        colon.TextAlign = ContentAlignment.MiddleCenter;
         AddLabel(clockUnit, Language.Get("Local"), muted);
         for (int i = 0; i < days.Length; i++)
         {
@@ -510,8 +511,8 @@ internal sealed class TimerWindow : ScaledWindow
         Place(minutes, 156, 119, 78, 36);
         Place(minuteUnit, 240, 119, 60, 32);
         Place(clockHour, 26, 119, 74, 36);
-        Place(colon, 101, 117, 18, 32);
-        Place(clockMinute, 120, 119, 74, 36);
+        Place(colon, 100, 117, 26, 36);
+        Place(clockMinute, 126, 119, 74, 36);
         Place(clockUnit, 208, 119, 218, 32);
         for (int i = 0; i < presets.Length; i++)
             Place(presets[i], 26 + i * 102, 167, 94, 33);
