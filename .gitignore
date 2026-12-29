@@ -2,3 +2,4 @@
 *.user
 .vs/
 Thumbs.db
+__pycache__/

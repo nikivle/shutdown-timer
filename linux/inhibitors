@@ -1,0 +1,48 @@
+#!/bin/sh
+# Optional, per-account authorization for active local sessions only.
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+if [ "$(id -u)" != 0 ] || [ "$#" != 2 ]; then
+    echo 'Usage: sudo /usr/share/shutdown-timer/inhibitors enable|disable|temporary "$USER"' >&2
+    exit 2
+fi
+user=$2
+case "$user" in
+    ""|-*|*[!a-zA-Z0-9_.-]*) echo 'Invalid user name' >&2; exit 2 ;;
+esac
+name=80-shutdown-timer-"$user".rules
+refresh_rules() {
+    # Some daemons started before /run/polkit-1/rules.d existed.
+    marker=$(mktemp /etc/polkit-1/rules.d/80-timer-refresh-XXXXXXXX.rules)
+    rm -f "$marker"
+}
+case "$1" in
+    temporary) folder=/run/polkit-1/rules.d ;;
+    enable) folder=/etc/polkit-1/rules.d ;;
+    disable)
+        rm -f "/etc/polkit-1/rules.d/$name" "/run/polkit-1/rules.d/$name"
+        refresh_rules
+        exit 0 ;;
+    *) exit 2 ;;
+esac
+[ "$(id -un "$user")" = "$user" ] && [ "$(id -u "$user")" != 0 ] || exit 2
+if [ ! -d "$folder" ]; then
+    install -d -o root -g polkitd -m 0750 "$folder"
+fi
+tmp=$(mktemp "$folder/.timer.XXXXXXXX")
+trap 'rm -f "$tmp"' EXIT
+cat > "$tmp" <<EOF
+// Shutdown Timer. Applies to all programs of this active local user.
+polkit.addRule(function(action, subject) {
+    if (subject.local && subject.active && subject.user === "$user" &&
+        (action.id === "org.freedesktop.login1.power-off-ignore-inhibit" ||
+         action.id === "org.freedesktop.login1.reboot-ignore-inhibit")) {
+        return polkit.Result.YES;
+    }
+});
+EOF
+chmod 0644 "$tmp"
+mv -f "$tmp" "$folder/$name"
+if [ "$1" = temporary ]; then refresh_rules; fi
+echo "Installed $folder/$name"

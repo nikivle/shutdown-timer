@@ -1,8 +1,12 @@
-# Таймер выключения для Windows
+# Таймер выключения для Windows и Linux
+
+**[Debian, Ubuntu и CachyOS](linux/README.md)** · Установка, сборка и особенности Linux
+
+## Windows
 
 [English](README.md) · [MIT](LICENSE) · [История изменений](CHANGELOG.md) · [@nikivle](https://github.com/nikivle)
 
-[![Windows build and tests](https://github.com/nikivle/shutdown-timer/actions/workflows/windows.yml/badge.svg)](https://github.com/nikivle/shutdown-timer/actions/workflows/windows.yml) [![Downloads](https://img.shields.io/github/downloads/nikivle/shutdown-timer/total)](https://github.com/nikivle/shutdown-timer/releases)
+[![Windows and Linux builds](https://github.com/nikivle/shutdown-timer/actions/workflows/windows.yml/badge.svg)](https://github.com/nikivle/shutdown-timer/actions/workflows/windows.yml) [![Downloads](https://img.shields.io/github/downloads/nikivle/shutdown-timer/total)](https://github.com/nikivle/shutdown-timer/releases)
 
 Вверху окна выберите действие — **выключение**, **перезагрузка**, **сон**, **гибернация** или **блокировка ПК**. Задайте интервал, точное время или дни недели. Ход отсчёта виден на панели задач Windows.
 
@@ -68,11 +72,11 @@ Get-FileHash .\ShutdownTimer.exe -Algorithm SHA256
 
 [Окно и команды](src/ShutdownTimer.cs) · [Расчёт графика и настройки](src/Schedule.cs) · [Тесты](tests/Verify.cs)
 
-## Выпуск новой версии
+## Обновление и откат в Windows
 
-1. Обновите версии сборки и файла в `src/ShutdownTimer.cs`, а также версию в `src/timer.manifest`. Добавьте раздел `## X.Y.Z` в [CHANGELOG.md](CHANGELOG.md).
-2. Отправьте коммит в `main`. Для пробного выпуска запустите [Windows build and tests](https://github.com/nikivle/shutdown-timer/actions/workflows/windows.yml) вручную на `main` и отметьте проверку во временном черновике. После проверки файлов сценарий удалит свой черновик.
-3. На проверенном коммите выполните `git tag vX.Y.Z` и `git push origin vX.Y.Z`, подставив новый номер версии. GitHub Actions соберёт и протестирует программу, сверит версию и SHA-256 трёх загруженных файлов, затем опубликует релиз с описанием из истории изменений.
+Сохраните предыдущий EXE и его контрольную сумму. Запишите настройки графика, отключите его, отмените активный таймер и закройте приложение. Проверьте SHA-256 нового файла и замените EXE в той же папке. Если вы скачали ZIP, сначала распакуйте его. Запустите программу, проверьте настройки и при необходимости включите график заново.
+
+Для отката повторите эти шаги с сохранённым EXE. Если предыдущая версия не поддерживает выбранное действие, заново настройте график перед включением.
 
 ## Лицензия
 

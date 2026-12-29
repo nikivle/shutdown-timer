@@ -1,5 +1,10 @@
 # Changelog / История изменений
 
+## Unreleased
+
+- Linux desktop version for Debian, Ubuntu and CachyOS with native packages and 13 languages.
+- Версия для Debian, Ubuntu и CachyOS с пакетами для установки и интерфейсом на 13 языках.
+
 ## 1.3.0
 
 - Choose shutdown, restart, sleep, hibernation or lock for any timer or weekly schedule.

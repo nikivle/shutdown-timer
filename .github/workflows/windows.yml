@@ -1,4 +1,4 @@
-name: Windows build and tests
+name: Windows and Linux builds
 
 on:
   push:
@@ -39,8 +39,36 @@ jobs:
             bin/LICENSE
           if-no-files-found: error
 
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Build and test the Linux packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-pyqt6
+          /usr/bin/python3 linux/build.py
+          QT_QPA_PLATFORM=offscreen /usr/bin/python3 linux/test_timer.py bin/linux/shutdown-timer
+          cd bin/linux
+          sha256sum -c SHA256SUMS
+          dpkg-deb -x ./*.deb deb-check
+          cmp shutdown-timer deb-check/usr/bin/shutdown-timer
+          tar -xOf ./*.pkg.tar.xz usr/bin/shutdown-timer | cmp shutdown-timer -
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ShutdownTimer-Linux
+          path: |
+            bin/linux/shutdown-timer
+            bin/linux/*.deb
+            bin/linux/*.pkg.tar.xz
+            bin/linux/SHA256SUMS
+          if-no-files-found: error
+
   release:
-    needs: test
+    needs: [test, linux]
     if: >-
       (github.event_name == 'push' && !github.event.deleted && startsWith(github.ref, 'refs/tags/v')) ||
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.preview_release)
@@ -56,6 +84,10 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: ShutdownTimer-Windows
+          path: bin
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ShutdownTimer-Linux
           path: bin
       - name: Verify uploads and publish only on a version tag
         shell: pwsh

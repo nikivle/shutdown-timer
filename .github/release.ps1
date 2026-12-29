@@ -1,4 +1,4 @@
-# Run from the repository root with the tested Windows artifact in bin/.
+# Run from the repository root with both tested artifacts in bin/.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory, ParameterSetName='Publish')][string]$Tag,
@@ -10,7 +10,11 @@ $repo = $env:GITHUB_REPOSITORY
 $commit = $env:GITHUB_SHA
 if (!$repo -or !$commit) { throw 'Missing Actions repository or commit.' }
 
-$files = 'ShutdownTimer.exe', 'SHA256SUMS.txt', 'LICENSE'
+$linuxVersion = (Get-Content linux/VERSION -Raw).Trim()
+$deb = "shutdown-timer_${linuxVersion}_all.deb"
+$arch = "shutdown-timer-$linuxVersion-1-any.pkg.tar.xz"
+$linux = 'shutdown-timer', $deb, $arch
+$files = @('ShutdownTimer.exe', 'SHA256SUMS.txt', 'LICENSE', 'SHA256SUMS') + $linux
 $hashes = @{}
 foreach ($name in $files) {
     $hashes[$name] = (Get-FileHash "bin/$name" -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -22,6 +26,11 @@ if ((Get-Content bin/SHA256SUMS.txt -Raw).TrimEnd() -cne "$hash  ShutdownTimer.e
 
 $exe = [version](Get-Item bin/ShutdownTimer.exe).VersionInfo.FileVersion
 $version = $exe.ToString(3)
+if ($linuxVersion -cne $version) { throw 'Windows and Linux version mismatch.' }
+$expected = $linux | ForEach-Object { "$($hashes[$_])  $_" }
+if (((Get-Content bin/SHA256SUMS) -join "`n") -cne ($expected -join "`n")) {
+    throw 'Incorrect Linux SHA256SUMS for this build.'
+}
 if ($exe.Revision -ne 0 -or [Reflection.AssemblyName]::GetAssemblyName((Resolve-Path bin/ShutdownTimer.exe)).Version -ne $exe) {
     throw 'Expected matching assembly and file versions in X.Y.Z.0 format.'
 }
@@ -41,6 +50,8 @@ $url = "https://github.com/$repo"
 $notes = @"
 [**Download / Скачать ShutdownTimer.exe**]($url/releases/download/$Tag/ShutdownTimer.exe) · Windows 10 / 11 · MIT
 
+Linux · [Debian / Ubuntu]($url/releases/download/$Tag/$deb) · [CachyOS]($url/releases/download/$Tag/$arch) · [Installation / Установка]($url/blob/$Tag/linux/README.md)
+
 **Save your work before shutdown or restart. Windows will force applications to close.**
 **Перед выключением или перезагрузкой сохраните документы. Windows закроет приложения принудительно.**
 
@@ -52,7 +63,11 @@ $changes
 
     $hash  ShutdownTimer.exe
 
-[Windows build and tests]($url/actions/runs/$env:GITHUB_RUN_ID)
+    $($hashes[$deb])  $deb
+    $($hashes[$arch])  $arch
+    $($hashes['shutdown-timer'])  shutdown-timer
+
+[Windows and Linux builds]($url/actions/runs/$env:GITHUB_RUN_ID)
 "@
 
 $api = "repos/$repo/releases"
