@@ -53,6 +53,9 @@ internal static partial class Verify
         var monday = new WeekPlan(1, 0, true, false);
         Check(monday.Next(now, zone).Day == 7, "next Monday at midnight");
         Check(monday.Next(now, zone, new DateTime(2026, 12, 7)).Day == 14, "skip one week");
+        var skipped = new WeekPlan(1, 0, true, false, new DateTime(2026, 12, 14));
+        Check(WeekPlan.Parse(skipped.Command("timer.exe")).Next(now, zone).Day == 21,
+            "consecutive weekly skips survive restart");
         var parsed = WeekPlan.Parse(monday.Command(@"C:\Test Files\Clock.exe"));
         Check(parsed.Days == 1 && parsed.Minute == 0 && parsed.Warn && !parsed.Awake, "saved settings");
         Check(WeekPlan.Parse("\"a.exe\" --weekly 0 1440 0 0") == null, "invalid schedule rejected");

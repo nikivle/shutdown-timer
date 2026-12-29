@@ -16,8 +16,8 @@ using System.Threading.Tasks;
 [assembly: AssemblyCopyright("Copyright (c) 2026 nikivle")]
 [assembly: AssemblyCompany("nikivle")]
 [assembly: AssemblyProduct("Shutdown Timer")]
-[assembly: AssemblyVersion("1.3.0.0")]
-[assembly: AssemblyFileVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.3.1.0")]
+[assembly: AssemblyFileVersion("1.3.1.0")]
 
 internal static class Shutdown
 {

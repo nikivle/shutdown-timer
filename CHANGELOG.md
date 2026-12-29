@@ -1,9 +1,14 @@
 # Changelog / История изменений
 
-## Unreleased
+## 1.3.1
 
 - Linux desktop version for Debian, Ubuntu and CachyOS with native packages and 13 languages.
+- Keep consecutive weekly skips across launches. Prefer native Wayland and support schedule startup under Sway.
+- Include a portable Windows ZIP and checksums for both platforms.
+
 - Версия для Debian, Ubuntu и CachyOS с пакетами для установки и интерфейсом на 13 языках.
+- В Linux можно пропустить несколько событий подряд. Выбор сохраняется после перезапуска. Добавлены запуск графика в Sway и поддержка нативного Wayland.
+- Добавлены переносимый ZIP для Windows и общие контрольные суммы.
 
 ## 1.3.0
 

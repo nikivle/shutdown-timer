@@ -11,10 +11,11 @@ $commit = $env:GITHUB_SHA
 if (!$repo -or !$commit) { throw 'Missing Actions repository or commit.' }
 
 $linuxVersion = (Get-Content linux/VERSION -Raw).Trim()
+$zip = "ShutdownTimer-$linuxVersion-Windows-x64.zip"
 $deb = "shutdown-timer_${linuxVersion}_all.deb"
 $arch = "shutdown-timer-$linuxVersion-1-any.pkg.tar.xz"
 $linux = 'shutdown-timer', $deb, $arch
-$files = @('ShutdownTimer.exe', 'SHA256SUMS.txt', 'LICENSE', 'SHA256SUMS') + $linux
+$files = @('ShutdownTimer.exe', 'SHA256SUMS.txt', 'LICENSE', 'SHA256SUMS', $zip) + $linux
 $hashes = @{}
 foreach ($name in $files) {
     $hashes[$name] = (Get-FileHash "bin/$name" -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -31,6 +32,21 @@ $expected = $linux | ForEach-Object { "$($hashes[$_])  $_" }
 if (((Get-Content bin/SHA256SUMS) -join "`n") -cne ($expected -join "`n")) {
     throw 'Incorrect Linux SHA256SUMS for this build.'
 }
+$archive = [IO.Compression.ZipFile]::OpenRead((Resolve-Path "bin/$zip").Path)
+try {
+    if ($archive.Entries.Count -ne 3) { throw 'Unexpected Windows ZIP contents.' }
+    foreach ($item in 'ShutdownTimer.exe','SHA256SUMS.txt','LICENSE') {
+        $stream = $archive.GetEntry($item).Open()
+        try {
+            if ((Get-FileHash -InputStream $stream -Algorithm SHA256).Hash -ne $hashes[$item]) {
+                throw "Windows ZIP mismatch for $item"
+            }
+        } finally { $stream.Dispose() }
+    }
+} finally { $archive.Dispose() }
+$expected += "$hash  ShutdownTimer.exe", "$($hashes[$zip])  $zip"
+$expected | Set-Content bin/SHA256SUMS -Encoding ascii
+$hashes['SHA256SUMS'] = (Get-FileHash bin/SHA256SUMS -Algorithm SHA256).Hash.ToLowerInvariant()
 if ($exe.Revision -ne 0 -or [Reflection.AssemblyName]::GetAssemblyName((Resolve-Path bin/ShutdownTimer.exe)).Version -ne $exe) {
     throw 'Expected matching assembly and file versions in X.Y.Z.0 format.'
 }
@@ -48,7 +64,7 @@ if (!$changes) { throw "No changes listed for $version." }
 
 $url = "https://github.com/$repo"
 $notes = @"
-[**Download / Скачать ShutdownTimer.exe**]($url/releases/download/$Tag/ShutdownTimer.exe) · Windows 10 / 11 · MIT
+[**Download / Скачать ShutdownTimer.exe**]($url/releases/download/$Tag/ShutdownTimer.exe) · [Windows x64 ZIP]($url/releases/download/$Tag/$zip) · Windows 10 / 11 · MIT
 
 Linux · [Debian / Ubuntu]($url/releases/download/$Tag/$deb) · [CachyOS]($url/releases/download/$Tag/$arch) · [Installation / Установка]($url/blob/$Tag/linux/README.md)
 
@@ -62,7 +78,7 @@ $changes
 ### SHA-256
 
     $hash  ShutdownTimer.exe
-
+    $($hashes[$zip])  $zip
     $($hashes[$deb])  $deb
     $($hashes[$arch])  $arch
     $($hashes['shutdown-timer'])  shutdown-timer

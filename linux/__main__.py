@@ -1,6 +1,7 @@
 """Shutdown Timer for Linux. No service, root access or network access at startup."""
 import configparser
 import math
+import os
 import sys
 import time
 import zipfile
@@ -802,6 +803,8 @@ class Window(QWidget):
 
 
 def main():
+    if os.environ.get("WAYLAND_DISPLAY"):
+        os.environ.setdefault("QT_QPA_PLATFORM", "wayland;xcb")
     app = QApplication(sys.argv)
     app.setApplicationName("Shutdown Timer")
     app.setDesktopFileName("shutdown-timer")

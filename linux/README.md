@@ -14,16 +14,18 @@
 Откройте терминал в каталоге с пакетом. В Debian и Ubuntu выполните
 
 ```sh
-sudo apt install ./shutdown-timer_1.3.0_all.deb
+sudo apt install ./shutdown-timer_1.3.1_all.deb
 ```
 
 В CachyOS выполните
 
 ```sh
-sudo pacman -U ./shutdown-timer-1.3.0-1-any.pkg.tar.xz
+sudo pacman -U ./shutdown-timer-1.3.1-1-any.pkg.tar.xz
 ```
 
 Откройте «Таймер выключения» из меню приложений или выполните `shutdown-timer`. Если зависимости уже установлены, можно запустить отдельный файл командой `/usr/bin/python3 ./shutdown-timer`. При включённом графике оставьте его на месте.
+
+В сеансе Wayland таймер предпочитает нативный интерфейс Qt. В Debian и Ubuntu для этого нужен пакет `qt6-wayland`. Если он отсутствует, Qt может использовать XWayland. Правила для Sway сохраняются в `$XDG_CONFIG_HOME/systemd/user` или `~/.config/systemd/user` и удаляются при отключении графика.
 
 ## Обновление и откат
 
@@ -66,7 +68,7 @@ sudo /usr/share/shutdown-timer/inhibitors disable "$USER"
 
 ### График и возможности системы
 
-- График запускается при входе через XDG Autostart. Для минимальных оконных менеджеров без этой функции добавьте `/usr/bin/shutdown-timer --weekly` в запуск графического сеанса. Разовый таймер работает до выхода из сеанса. Компьютер должен быть включён. График пропускает события, просроченные на 30 секунд и более.
+- График запускается при входе через XDG Autostart. В Sway на системах с пользовательским systemd таймер отслеживает появление сокета Sway при входе. При обновлении с 1.3.0 отключите и заново включите график, чтобы включить эту поддержку. Для других минимальных оконных менеджеров без XDG Autostart добавьте `/usr/bin/shutdown-timer --weekly` в запуск графического сеанса. Разовый таймер работает до выхода из сеанса. Компьютер должен быть включён. График пропускает события, просроченные на 30 секунд и более.
 - Для сна и гибернации нужна поддержка системы. Для блокировки требуется совместимый с logind блокировщик экрана. Запрет сна действует всё время, пока включён таймер или график.
 - Интерфейс доступен на 13 языках. Для некоторых письменностей на минимальных образах могут понадобиться шрифты Noto. Проверка обновлений обращается к GitHub только по кнопке.
 - Параметры записываются в `~/.config/shutdown-timer/settings.json`, автозапуск в `~/.config/autostart/shutdown-timer.desktop`. Учитывается `XDG_CONFIG_HOME`. Перед удалением отключите график и закройте таймер, затем выполните `sudo apt remove shutdown-timer` или `sudo pacman -R shutdown-timer`.
@@ -77,12 +79,14 @@ For Debian 13, Ubuntu 24.04 LTS and CachyOS. In the download directory, install 
 
 | Distribution | Command |
 | --- | --- |
-| Debian, Ubuntu | `sudo apt install ./shutdown-timer_1.3.0_all.deb` |
-| CachyOS | `sudo pacman -U ./shutdown-timer-1.3.0-1-any.pkg.tar.xz` |
+| Debian, Ubuntu | `sudo apt install ./shutdown-timer_1.3.1_all.deb` |
+| CachyOS | `sudo pacman -U ./shutdown-timer-1.3.1-1-any.pkg.tar.xz` |
 
 Run `shutdown-timer` from your desktop session, or open Shutdown Timer in the application menu. The standalone file runs with `/usr/bin/python3 ./shutdown-timer` if Python 3.10+, PyQt6, systemd-logind and polkit are available. Leave the file in place while a schedule is enabled.
 
 **Save your work before shutdown or restart.** The timer uses `systemctl -i` to ignore shutdown inhibitors. System authorization still applies. Sleep, hibernation and screen locking depend on the OS and desktop session. The timer checks for updates only on request.
+
+For native Wayland support on Debian and Ubuntu, install `qt6-wayland`. Qt can fall back to XWayland. Sway startup units are stored under `$XDG_CONFIG_HOME/systemd/user` or `~/.config/systemd/user` and removed when you disable the schedule.
 
 ### Updates and rollback
 
@@ -98,7 +102,7 @@ Debian and CachyOS may require extra permission to ignore applications blocking 
 
 ### Schedules
 
-Choose the action, time and weekdays. Closing the window with a timer running minimizes it to the tray or taskbar. Reopen the app to restore it. Warning and sleep prevention can be toggled independently. Keep the computer awake and stay logged in. Weekly events late by 30 seconds or more are skipped. Timer settings and the sign-in entry use XDG configuration directories. On a window manager without XDG Autostart, add `/usr/bin/shutdown-timer --weekly` to your graphical session startup. Disable the schedule and close the timer before uninstalling.
+Choose the action, time and weekdays. Closing the window with a timer running minimizes it to the tray or taskbar. Reopen the app to restore it. Warning and sleep prevention can be toggled independently. Keep the computer awake and stay logged in. Weekly events late by 30 seconds or more are skipped. Timer settings and the sign-in entry use XDG configuration directories. On Sway with a systemd user manager, the timer watches for the Sway socket at sign-in. To enable this when upgrading from 1.3.0, turn the schedule off and back on. On other window managers without XDG Autostart, add `/usr/bin/shutdown-timer --weekly` to your graphical session startup. Disable the schedule and close the timer before uninstalling.
 
 ## Build and test / Сборка и тесты
 

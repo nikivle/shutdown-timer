@@ -47,6 +47,13 @@ class CoreTests(unittest.TestCase):
         finally:
             time.tzset()
 
+    def test_consecutive_skips(self):
+        now = datetime(2025, 1, 5, 23, 59).timestamp()
+        skip = ""
+        for day in (6, 13, 20, 27):
+            _, skip = core.next_time(now, 0, 1, skip)
+            self.assertEqual(skip, f"2025-01-{day:02}")
+
     def test_commands(self):
         self.assertEqual([core.command(a)[-1] for a in core.ACTIONS[:-1]],
                          ["poweroff", "reboot", "suspend", "hibernate"])
@@ -164,6 +171,9 @@ class InterfaceTests(unittest.TestCase):
         w.days[0].click()
         w.begin()
         self.assertIn("--weekly", core.AUTOSTART.read_text())
+        if Path("/usr/bin/sway").exists():
+            self.assertTrue(core.SWAY_LINK.samefile(core.SWAY_PATH))
+            self.assertIn("--weekly", core.SWAY_SERVICE.read_text())
         day = w.timer.day
         w.awake.click()
         w.warn.click()
@@ -180,6 +190,9 @@ class InterfaceTests(unittest.TestCase):
         self.assertEqual(len(self.calls), 1)
         w.cancel()
         self.assertFalse(core.AUTOSTART.exists())
+        self.assertFalse(core.SWAY_LINK.is_symlink())
+        self.assertFalse(core.SWAY_SERVICE.exists())
+        self.assertFalse(core.SWAY_PATH.exists())
         self.assertFalse(core.load()["plan"])
 
 

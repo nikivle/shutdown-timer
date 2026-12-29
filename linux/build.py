@@ -100,6 +100,7 @@ Priority: optional
 Maintainer: nikivle <nikivle@users.noreply.github.com>
 Installed-Size: {(size + 1023) // 1024}
 Depends: python3 (>= 3.10), python3-pyqt6, systemd, polkitd
+Recommends: qt6-wayland
 Homepage: {URL}
 Description: {SUMMARY}
 """
