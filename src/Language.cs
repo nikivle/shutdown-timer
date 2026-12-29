@@ -10,7 +10,7 @@ internal sealed class Language
     internal static Language Current = All[0];
     internal readonly string Code;
     private readonly Dictionary<string, string> labels = new Dictionary<string, string>();
-    private const string Preferences = @"HKEY_CURRENT_USER\Software\ShutdownTimer\Preferences";
+    internal const string Preferences = @"HKEY_CURRENT_USER\Software\ShutdownTimer\Preferences";
 
     private Language(string code) { Code = code; }
 

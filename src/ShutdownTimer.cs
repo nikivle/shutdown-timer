@@ -16,8 +16,8 @@ using System.Threading.Tasks;
 [assembly: AssemblyCopyright("Copyright (c) 2026 nikivle")]
 [assembly: AssemblyCompany("nikivle")]
 [assembly: AssemblyProduct("Shutdown Timer")]
-[assembly: AssemblyVersion("1.2.0.0")]
-[assembly: AssemblyFileVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyFileVersion("1.3.0.0")]
 
 internal static class Shutdown
 {
@@ -26,11 +26,11 @@ internal static class Shutdown
         return new WeekPlan(127, (int)clock.TotalMinutes, false, false).Next(now, zone);
     }
 
-    internal static string Arguments(TimeSpan delay)
+    internal static string Arguments(TimeSpan delay, TimerAction action = TimerAction.Shutdown)
     {
         int seconds = (int)Math.Ceiling(delay.TotalSeconds);
         if (seconds < 1) throw new ArgumentException(Language.Get("Minimum"));
-        return "/s /f /t " + seconds.ToString(CultureInfo.InvariantCulture);
+        return Actions.Command(action, seconds);
     }
 
     internal static int Run(string arguments)
@@ -177,28 +177,45 @@ internal sealed class WarningWindow : ScaledWindow
         TextAlign = ContentAlignment.MiddleCenter
     };
 
-    internal WarningWindow() : base(380, 175)
+    internal readonly Button[] Extend = new Button[3];
+    private TimerAction action;
+
+    internal WarningWindow() : base(416, 214)
     {
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = MinimizeBox = false;
         TopMost = true;
         Stop.FlatAppearance.BorderSize = 0;
         Controls.AddRange(new Control[] { Countdown, message, Stop });
-        Localize();
+        for (int i = 0; i < Extend.Length; i++)
+        {
+            Extend[i] = new Button { FlatStyle = FlatStyle.Flat };
+            Controls.Add(Extend[i]);
+        }
+        Localize(TimerAction.Shutdown);
     }
 
-    internal void Localize()
+    internal void Localize(TimerAction selected)
     {
-        message.Text = Language.Get("Note");
+        action = selected;
+        message.Text = Language.Get(Actions.NativeTimer(action) ? "Note" : "LocalNote");
         RightToLeft = Language.Rtl ? RightToLeft.Yes : RightToLeft.No;
+        for (int i = 0; i < Extend.Length; i++)
+            Extend[i].Text = "+" + Preferences.Interval(Preferences.Extensions[i]);
+    }
+
+    internal void ShowSeconds(long seconds)
+    {
+        Countdown.Text = Language.Get(action.ToString()) + "  ·  " + TimeSpan.FromSeconds(seconds).ToString(@"mm\:ss");
     }
 
     protected override void LayoutContent(int scale)
     {
         Countdown.Font = timeFont;
-        Place(Countdown, 10, 10, 360, 40);
-        Place(message, 16, 50, 348, 54);
-        Place(Stop, 36, 113, 308, 42);
+        Place(Countdown, 8, 7, 400, 39);
+        Place(message, 16, 46, 384, 55);
+        for (int i = 0; i < Extend.Length; i++) Place(Extend[i], 20 + i * 128, 105, 120, 36);
+        Place(Stop, 20, 153, 376, 42);
     }
 }
 
@@ -207,7 +224,7 @@ internal sealed class TimerWindow : ScaledWindow
     private readonly Button languages = new Button();
     private const string ProfileUrl = "https://github.com/nikivle";
     private readonly LinkLabel version = new LinkLabel {
-        Text = "v1.2.0   ·   @nikivle", TextAlign = ContentAlignment.MiddleRight,
+        Text = "v" + Updates.Current + "   ·   @nikivle", TextAlign = ContentAlignment.MiddleRight,
         LinkBehavior = LinkBehavior.HoverUnderline, AccessibleDescription = ProfileUrl
     };
     private readonly RadioButton after = new RadioButton();
@@ -232,14 +249,22 @@ internal sealed class TimerWindow : ScaledWindow
     private readonly Label hourUnit = new Label();
     private readonly Label minuteUnit = new Label();
     private readonly Label clockUnit = new Label();
-    private readonly Label title = new Label();
+    private readonly Button title = new Button(), settings = new Button();
+    private PreferencesWindow options;
+    private Preferences prefs;
+    private TimerAction action;
+    private DateTimeOffset started;
+    private DateTime? occurrence;
+    private int warningLead;
+    private readonly TaskbarProgress progress = new TaskbarProgress();
+    private ContextMenuStrip trayMenu;
+    private Font gearFont;
     private readonly Label preview = new Label();
     private readonly Label status = new Label();
     private readonly Label note = new Label();
     private readonly Button start = new Button();
     private readonly Button cancel = new Button();
     private readonly Button[] presets = new Button[4];
-    private readonly int[] intervals = { 15, 30, 60, 120 };
     private readonly int[] eveningHours = { 22, 23, 0, 1 };
     private readonly Timer refresh = new Timer { Interval = 1000 };
     private readonly Func<string, Task<int>> run;
@@ -256,8 +281,10 @@ internal sealed class TimerWindow : ScaledWindow
     private DateTime previewMinute;
     private bool busy;
 
-    internal TimerWindow(Func<string, Task<int>> command, Action<WeekPlan> persist, Func<bool, bool> power) : base(452, 511)
+    internal TimerWindow(Func<string, Task<int>> command, Action<WeekPlan> persist, Func<bool, bool> power, Preferences preferences = null) : base(452, 511)
     {
+        prefs = preferences ?? new Preferences();
+        warningLead = prefs.Lead;
         run = command;
         save = persist;
         requestPower = power;
@@ -274,7 +301,12 @@ internal sealed class TimerWindow : ScaledWindow
         MaximizeBox = false;
         DoubleBuffered = true;
 
-        AddLabel(title, "", ink);
+        AddButton(title, "");
+        title.FlatAppearance.BorderSize = 0;
+        title.Click += delegate { ShowActions(); };
+        AddButton(settings, "\uE713");
+        settings.FlatAppearance.BorderSize = 0;
+        settings.Click += delegate { ShowPreferences(); };
         AddMode(after, "");
         AddMode(at, "");
         AddMode(weekly, "");
@@ -301,7 +333,7 @@ internal sealed class TimerWindow : ScaledWindow
             Controls.Add(day);
         }
 
-        for (int i = 0; i < intervals.Length; i++)
+        for (int i = 0; i < presets.Length; i++)
         {
             int index = i;
             Button preset = new Button();
@@ -310,8 +342,8 @@ internal sealed class TimerWindow : ScaledWindow
             preset.Click += delegate {
                 if (after.Checked)
                 {
-                    hours.Value = intervals[index] / 60;
-                    minutes.Value = intervals[index] % 60;
+                    hours.Value = prefs.Presets[index] / 60;
+                    minutes.Value = prefs.Presets[index] % 60;
                 }
                 else
                 {
@@ -373,6 +405,141 @@ internal sealed class TimerWindow : ScaledWindow
         ResumeLayout(false);
     }
 
+    internal void SetAction(TimerAction value)
+    {
+        if (busy || planned.HasValue) return;
+        action = value;
+        UpdatePreview();
+    }
+
+    private void ShowActions()
+    {
+        var menu = new ContextMenuStrip { Font = bodyFont, BackColor = surface, ForeColor = ink };
+        foreach (TimerAction item in Enum.GetValues(typeof(TimerAction)))
+        {
+            TimerAction choice = item;
+            var line = new ToolStripMenuItem(Language.Get(choice.ToString())) { Checked = choice == action };
+            line.Click += delegate { SetAction(choice); };
+            menu.Items.Add(line);
+        }
+        menu.Closed += delegate { BeginInvoke(new Action(menu.Dispose)); };
+        menu.Show(title, new Point(0, title.Height));
+    }
+
+    internal void ApplyPreferences(Preferences value)
+    {
+        bool changed = prefs.Lead != value.Lead;
+        prefs = value;
+        if (changed)
+        {
+            CloseWarning();
+            notified = false;
+            warningLead = prefs.Lead;
+        }
+        UpdatePreview();
+        Tick();
+    }
+
+    private void ShowPreferences()
+    {
+        if (options != null) { options.Activate(); return; }
+        options = new PreferencesWindow(prefs, value => { value.Save(); ApplyPreferences(value); }, Updates.Check);
+        options.Icon = Icon;
+        options.ApplyColors(surface, ink, primary, border, accent);
+        options.FormClosed += delegate { options = null; };
+        options.Show(this);
+        CaptionTheme(options.Handle, dark);
+    }
+
+    internal void PopulateTray(ContextMenuStrip menu)
+    {
+        while (menu.Items.Count > 0) menu.Items[0].Dispose();
+        menu.RightToLeft = Language.Rtl ? RightToLeft.Yes : RightToLeft.No;
+        menu.Items.Add(Language.Get("Open"), null, delegate { RestoreWindow(); });
+        menu.Items.Add(new ToolStripSeparator());
+        string name = Language.Get(action.ToString());
+        DateTimeOffset? current = planned;
+        if (current.HasValue) name += "  ·  " + When(DateTimeOffset.Now, current.Value);
+        menu.Items.Add(name).Enabled = false;
+        if (busy) return;
+        if (!current.HasValue)
+        {
+            foreach (int minutesToRun in prefs.Presets)
+            {
+                int delay = minutesToRun;
+                menu.Items.Add(Language.Get("Start") + " · " + Preferences.Interval(delay), null, delegate {
+                    if (busy || planned.HasValue) return;
+                    after.Checked = true;
+                    hours.Value = delay / 60;
+                    minutes.Value = delay % 60;
+                    Schedule();
+                });
+            }
+        }
+        else
+        {
+            foreach (int minutesToAdd in Preferences.Extensions)
+            {
+                int extra = minutesToAdd;
+                menu.Items.Add("+" + Preferences.Interval(extra), null, delegate {
+                    if (planned == current) Extend(extra);
+                });
+            }
+            if (plan != null)
+                menu.Items.Add(Language.Get("Skip"), null, delegate { if (planned == current) Schedule(); });
+            menu.Items.Add(Language.Get(plan == null ? "Cancel" : "Disable"), null, delegate {
+                if (planned == current) CancelCurrent();
+            });
+        }
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(Language.Get("Settings"), null, delegate { RestoreWindow(); ShowPreferences(); });
+        if (!current.HasValue)
+            menu.Items.Add(Language.Get("Exit"), null, delegate { if (!planned.HasValue && !busy) Close(); });
+    }
+
+    internal async void Extend(int extra)
+    {
+        if (!planned.HasValue || busy || Array.IndexOf(Preferences.Extensions, extra) < 0) return;
+        var target = planned.Value.AddMinutes(extra).ToLocalTime();
+        if (planned.Value <= DateTimeOffset.Now) return;
+        bool aborted = false;
+        busy = true;
+        UpdatePreview();
+        try
+        {
+            if (plan == null && Actions.NativeTimer(action))
+            {
+                int code = await run("/a");
+                if (code == 1116) { planned = null; CloseWarning(); }
+                if (code != 0) throw new Win32Exception(code);
+                aborted = true;
+                code = await run(Shutdown.Arguments(target - DateTimeOffset.Now, action));
+                if (code != 0) throw new Win32Exception(code);
+            }
+            planned = target;
+            CloseWarning();
+            notified = false;
+            // A ten-minute warning followed by +5 must not reopen immediately.
+            warningLead = (target - DateTimeOffset.Now).TotalSeconds <= prefs.Lead ? 60 : prefs.Lead;
+            status.Text = plan == null ? ScheduledText(target) : Language.Get("Active");
+        }
+        catch (Exception ex)
+        {
+            if (aborted) { planned = null; CloseWarning(); }
+            if (IsDisposed) return;
+            string error = (aborted ? Language.Get("Cancelled") + " " : "") + Language.Get("Error") + " · " + ex.Message;
+            RestoreWindow();
+            UpdateBackground();
+            MessageBox.Show(this, error, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        finally
+        {
+            busy = false;
+            if (!IsDisposed) { UpdatePreview(); UpdateBackground(); Tick(); }
+        }
+    }
+
+
     private void ShowLanguages()
     {
         var menu = new ContextMenuStrip { Font = bodyFont, BackColor = surface, ForeColor = ink };
@@ -397,7 +564,8 @@ internal sealed class TimerWindow : ScaledWindow
         languages.AccessibleName = Language.Get("Language");
         Text = Language.Get("App");
         if (tray != null) tray.Text = Text;
-        title.Text = Language.Get("Title");
+        settings.AccessibleName = Language.Get("Settings");
+        if (options != null) options.Localize();
         after.Text = Language.Get("Delay");
         at.Text = Language.Get("Exact");
         weekly.Text = Language.Get("Weekly");
@@ -415,8 +583,6 @@ internal sealed class TimerWindow : ScaledWindow
             days[i].RightToLeft = Language.Rtl ? RightToLeft.Yes : RightToLeft.No;
         }
         if (IsHandleCreated) ArrangeDays();
-        warn.Text = Language.Get("Warn");
-        note.Text = Language.Get("Note");
         status.AccessibleName = Language.Get("Status");
         foreach (Control control in Controls)
             if (control != version && !(control is NumericUpDown) && control != languages)
@@ -424,8 +590,8 @@ internal sealed class TimerWindow : ScaledWindow
         if (popup != null)
         {
             popup.Text = Text;
-            popup.Localize();
-            popup.Stop.Text = Language.Get(plan == null ? "Cancel" : "SkipAlert");
+            popup.Localize(action);
+            popup.Stop.Text = Language.Get(plan == null ? "Cancel" : "Skip");
         }
         UpdatePreview();
         if (planned.HasValue)
@@ -486,6 +652,11 @@ internal sealed class TimerWindow : ScaledWindow
 
     protected override void WndProc(ref Message message)
     {
+        if (message.Msg == TaskbarProgress.Created && message.Msg != 0 && progress != null)
+        {
+            progress.OnCreated();
+            UpdateProgress();
+        }
         if (message.Msg == 0x1A && IsHandleCreated && !IsDisposed)
         {
             bool current = SystemDark();
@@ -496,13 +667,16 @@ internal sealed class TimerWindow : ScaledWindow
 
     protected override void LayoutContent(int scale)
     {
-        Font previousHeading = headingFont, previousSmall = smallFont;
-        headingFont = new Font("Segoe UI Semibold", 23f * scale / 96, GraphicsUnit.Pixel);
+        Font previousHeading = headingFont, previousSmall = smallFont, previousGear = gearFont;
+        gearFont = new Font("Segoe MDL2 Assets", 20f * scale / 96, GraphicsUnit.Pixel);
+        settings.Font = gearFont;
+        headingFont = new Font("Segoe UI Semibold", 20f * scale / 96, GraphicsUnit.Pixel);
         smallFont = new Font("Segoe UI", 13f * scale / 96, GraphicsUnit.Pixel);
         title.Font = headingFont;
         hours.Font = minutes.Font = clockHour.Font = clockMinute.Font = colon.Font = preview.Font = timeFont;
         status.Font = note.Font = smallFont;
-        Place(title, 23, 15, 354, 38);
+        Place(title, 69, 13, 305, 44);
+        Place(settings, 385, 14, 41, 42);
         Place(after, 26, 64, 126, 37);
         Place(at, 159, 64, 134, 37);
         Place(weekly, 300, 64, 126, 37);
@@ -527,6 +701,7 @@ internal sealed class TimerWindow : ScaledWindow
         Place(languages, 26, 464, 182, 32);
         Place(version, 220, 465, 206, 30);
         foreach (CheckBox day in days) day.Font = smallFont;
+        if (previousGear != null) previousGear.Dispose();
         if (previousHeading != null) previousHeading.Dispose();
         if (previousSmall != null) previousSmall.Dispose();
     }
@@ -547,7 +722,7 @@ internal sealed class TimerWindow : ScaledWindow
     {
         base.OnPaint(e);
         e.Graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
-        e.Graphics.DrawImage(mark, new Rectangle(Px(392), Px(18), Px(34), Px(34)));
+        e.Graphics.DrawImage(mark, new Rectangle(Px(26), Px(18), Px(34), Px(34)));
     }
 
     [DllImport("dwmapi.dll")]
@@ -599,6 +774,9 @@ internal sealed class TimerWindow : ScaledWindow
                 button.FlatAppearance.MouseOverBackColor = tint;
             }
         }
+        title.TextAlign = Language.Rtl ? ContentAlignment.MiddleRight : ContentAlignment.MiddleLeft;
+        settings.ForeColor = muted;
+        if (options != null) options.ApplyColors(surface, ink, primary, border, accent);
         languages.BackColor = night ? tint : Color.FromArgb(240, 244, 250);
         languages.ForeColor = ink;
         version.ForeColor = muted;
@@ -620,7 +798,7 @@ internal sealed class TimerWindow : ScaledWindow
     private WeekPlan Selection()
     {
         return new WeekPlan(weekly.Checked ? DayMask() : 127, (int)clockHour.Value * 60 +
-            (int)clockMinute.Value, warn.Checked, awake.Checked);
+            (int)clockMinute.Value, warn.Checked, awake.Checked, null, action);
     }
 
     private DateTimeOffset Target(DateTimeOffset now)
@@ -650,6 +828,13 @@ internal sealed class TimerWindow : ScaledWindow
         bool duration = after.Checked;
         bool repeat = weekly.Checked;
         bool editing = !busy && !planned.HasValue;
+        title.Text = Language.Get(action.ToString()) + (editing ? "  ▾" : "");
+        title.AccessibleName = Language.Get("Action") + " · " + Language.Get(action.ToString());
+        title.TextAlign = Language.Rtl ? ContentAlignment.MiddleRight : ContentAlignment.MiddleLeft;
+        title.Enabled = editing;
+        settings.Enabled = !busy;
+        warn.Text = String.Format(Language.Get("Warn"), Preferences.WarningTime(prefs.Lead));
+        note.Text = Language.Get(Actions.NativeTimer(action) ? "Note" : "LocalNote");
         after.Enabled = at.Enabled = weekly.Enabled = editing;
         hours.Enabled = minutes.Enabled = clockHour.Enabled = clockMinute.Enabled = editing;
         hours.Visible = minutes.Visible = hourUnit.Visible = minuteUnit.Visible = duration;
@@ -667,8 +852,8 @@ internal sealed class TimerWindow : ScaledWindow
         {
             presets[i].Visible = !repeat;
             presets[i].Enabled = editing;
-            int value = intervals[i];
-            string interval = value < 60 ? value + " " + Language.Get("M") : (value / 60) + " " + Language.Get("H");
+            int value = prefs.Presets[i];
+            string interval = Preferences.Interval(value);
             presets[i].Text = duration ? interval : eveningHours[i].ToString("00") + ":00";
             SelectStyle(presets[i], duration ? hours.Value * 60 + minutes.Value == value
                 : clockHour.Value == eveningHours[i] && clockMinute.Value == 0);
@@ -676,7 +861,7 @@ internal sealed class TimerWindow : ScaledWindow
         awake.Text = repeat ? Language.Get("Keep") : Language.Get("Awake");
         languages.Enabled = warn.Enabled = awake.Enabled = !busy;
         cancel.Text = repeat ? Language.Get("Disable") : Language.Get("Cancel");
-        cancel.Enabled = !busy && (!repeat || plan != null);
+        cancel.Enabled = !busy && (planned.HasValue || (!repeat && Actions.NativeTimer(action)));
         start.Text = repeat ? (plan == null ? Language.Get("Enable") : Language.Get("Skip"))
             : planned.HasValue ? Language.Get("Running") : Language.Get("Start");
         DateTimeOffset now = DateTimeOffset.Now;
@@ -694,8 +879,7 @@ internal sealed class TimerWindow : ScaledWindow
         preview.Text = valid ? When(now, previewTarget.Value) :
             repeat ? Language.Get("Choose") : Language.Get("Minimum");
         status.Text = repeat ? Language.Get("WeeklyHint")
-            : warn.Checked || awake.Checked ? Language.Get("Tray")
-            : Language.Get("Close");
+            : Language.Get("Tray");
     }
 
     private bool Persist(WeekPlan value)
@@ -713,7 +897,7 @@ internal sealed class TimerWindow : ScaledWindow
         if (updating) return;
         if (plan != null)
         {
-            var changed = new WeekPlan(plan.Days, plan.Minute, warn.Checked, awake.Checked, plan.SkipThrough);
+            var changed = new WeekPlan(plan.Days, plan.Minute, warn.Checked, awake.Checked, plan.SkipThrough, action);
             if (Persist(changed)) plan = changed;
             else
             {
@@ -733,6 +917,7 @@ internal sealed class TimerWindow : ScaledWindow
     internal void EnablePlan(WeekPlan value)
     {
         updating = true;
+        action = value.Action;
         weekly.Checked = true;
         clockHour.Value = value.Minute / 60;
         clockMinute.Value = value.Minute % 60;
@@ -748,7 +933,10 @@ internal sealed class TimerWindow : ScaledWindow
     {
         CloseWarning();
         lastOccurrence = skip;
-        planned = plan.Next(DateTimeOffset.Now, TimeZoneInfo.Local, skip);
+        started = DateTimeOffset.Now;
+        planned = plan.Next(started, TimeZoneInfo.Local, skip);
+        occurrence = planned.Value.Date;
+        warningLead = prefs.Lead;
         notified = false;
         UpdatePreview();
         status.Text = Language.Get("Active");
@@ -758,7 +946,7 @@ internal sealed class TimerWindow : ScaledWindow
     internal void SkipOnce()
     {
         if (plan == null || busy) return;
-        var changed = new WeekPlan(plan.Days, plan.Minute, plan.Warn, plan.Awake, planned.Value.Date);
+        var changed = new WeekPlan(plan.Days, plan.Minute, plan.Warn, plan.Awake, occurrence, action);
         if (!Persist(changed)) return;
         plan = changed;
         NextOccurrence(null);
@@ -787,13 +975,29 @@ internal sealed class TimerWindow : ScaledWindow
         if (weekly.Checked)
         {
             var selected = Selection();
-            string detail = target.ToString("dd.MM.yyyy · HH:mm") + "\r\n\r\n" + Language.Get("ConfirmStart")
-                + "\r\n\r\n" + Language.Get("Note");
+            string detail = Language.Get(action.ToString()) + " · " + target.ToString("dd.MM.yyyy · HH:mm") + "\r\n\r\n" + Language.Get("ConfirmStart")
+                + "\r\n\r\n" + note.Text;
             if (selected.Awake) detail += "\r\n\r\n" + Language.Get("Keep");
             if (Confirm(detail) && Persist(selected)) EnablePlan(selected);
             return;
         }
-        Execute(Shutdown.Arguments(target - now), target);
+        if (Actions.NativeTimer(action))
+            Execute(Shutdown.Arguments(target - now, action), target);
+        else
+            SetLocalTimer(target);
+    }
+
+    private void SetLocalTimer(DateTimeOffset? target)
+    {
+        CloseWarning();
+        planned = target;
+        started = DateTimeOffset.Now;
+        warningLead = prefs.Lead;
+        notified = false;
+        UpdatePreview();
+        status.Text = target.HasValue ? ScheduledText(target.Value) : Language.Get("Cancelled");
+        UpdateBackground();
+        Tick();
     }
 
     private bool Confirm(string message)
@@ -809,14 +1013,18 @@ internal sealed class TimerWindow : ScaledWindow
         {
             if (Confirm(Language.Get("ConfirmOff"))) DisablePlan();
         }
-        else if (Confirm(Language.Get("ConfirmCancel")))
-            Execute("/a", null);
+        else if (Actions.NativeTimer(action))
+        {
+            if (Confirm(Language.Get("ConfirmCancel"))) Execute("/a", null);
+        }
+        else if (planned.HasValue) SetLocalTimer(null);
     }
 
     internal void DisablePlan()
     {
         if (!Persist(null)) return;
         plan = null;
+        occurrence = null;
         planned = null;
         CloseWarning();
         UpdatePreview();
@@ -839,6 +1047,8 @@ internal sealed class TimerWindow : ScaledWindow
                 CloseWarning();
                 notified = false;
                 planned = code == 0 ? target : null;
+                started = DateTimeOffset.Now;
+                warningLead = prefs.Lead;
                 result = code == 1116 ? Language.Get("None") :
                     target.HasValue ? ScheduledText(target.Value) : Language.Get("Cancelled");
             }
@@ -852,25 +1062,31 @@ internal sealed class TimerWindow : ScaledWindow
         status.Text = result;
         UpdateBackground();
         Tick();
-        if (!Visible && !planned.HasValue) Close();
+        if (!Visible && (result.StartsWith(Language.Get("Error")) || result == Language.Get("Already")))
+            RestoreWindow();
     }
 
-    private async void FireWeekly()
+    private async void FireManaged()
     {
         busy = true;
         CloseWarning();
-        DateTime date = planned.Value.Date;
+        DateTime date = occurrence ?? planned.Value.Date;
         UpdatePreview();
         string error = null;
         try
         {
-            int code = await run("/s /f /t 0");
+            int code = await run(Actions.Command(action, 0));
             if (code != 0) error = new Win32Exception(code).Message;
         }
         catch (Exception ex) { error = ex.Message; }
         finally { busy = false; }
         if (IsDisposed) return;
-        NextOccurrence(date);
+        if (plan != null) NextOccurrence(date);
+        else
+        {
+            SetLocalTimer(null);
+            status.Text = Language.Get("Expired");
+        }
         if (error != null)
         {
             status.Text = Language.Get("Error") + " · " + error;
@@ -881,6 +1097,7 @@ internal sealed class TimerWindow : ScaledWindow
     private void Tick()
     {
         if (busy || IsDisposed) return;
+        if (tray == null && Visible) UpdateBackground();
         DateTimeOffset now = DateTimeOffset.Now;
         bool minuteChanged = now.LocalDateTime < previewMinute || now.LocalDateTime >= previewMinute.AddMinutes(1);
         if (!planned.HasValue)
@@ -901,17 +1118,18 @@ internal sealed class TimerWindow : ScaledWindow
         long seconds = (long)Math.Ceiling((target - now).TotalSeconds);
         if (plan == null && seconds > 0)
             preview.Text = String.Format(Language.Get("Remaining") + " {0:00}:{1:00}:{2:00}", seconds / 3600, seconds / 60 % 60, seconds % 60);
-        switch (Deadline.Check(now, target, plan != null, warn.Checked, notified))
+        UpdateProgress();
+        switch (Deadline.Check(now, target, plan != null || !Actions.NativeTimer(action), warn.Checked, notified, warningLead))
         {
             case DueAction.Warn:
                 notified = true;
                 ShowWarning();
                 break;
             case DueAction.Fire:
-                FireWeekly();
+                FireManaged();
                 return;
             case DueAction.Missed:
-                if (plan != null) NextOccurrence(target.Date);
+                if (plan != null) NextOccurrence(occurrence);
                 else
                 {
                     planned = null;
@@ -923,12 +1141,12 @@ internal sealed class TimerWindow : ScaledWindow
                 }
                 return;
         }
-        if (popup != null) popup.Countdown.Text = String.Format(Language.Get("Warning"), seconds);
+        if (popup != null) popup.ShowSeconds(seconds);
     }
 
     private bool NeedsTray
     {
-        get { return planned.HasValue && (plan != null || warn.Checked || awake.Checked); }
+        get { return planned.HasValue; }
     }
 
     private void UpdateBackground()
@@ -939,12 +1157,25 @@ internal sealed class TimerWindow : ScaledWindow
             if (requestPower(desired)) holding = desired;
             else status.Text = Language.Get("SleepError");
         }
-        if (NeedsTray && tray == null)
+        UpdateProgress();
+        if (tray == null && (Visible || NeedsTray))
         {
-            tray = new NotifyIcon { Icon = timerIcon, Text = Text };
-            tray.MouseClick += delegate { RestoreWindow(); };
+            trayMenu = new ContextMenuStrip();
+            trayMenu.Opening += delegate(object sender, CancelEventArgs e) {
+                PopulateTray(trayMenu);
+                e.Cancel = false;
+            };
+            tray = new NotifyIcon { Icon = timerIcon, Text = Text, ContextMenuStrip = trayMenu, Visible = true };
+            tray.MouseClick += delegate(object sender, MouseEventArgs e) {
+                if (e.Button == MouseButtons.Left) RestoreWindow();
+            };
         }
-        if (tray != null) tray.Visible = NeedsTray;
+    }
+
+    private void UpdateProgress()
+    {
+        if (!IsHandleCreated || !ShowInTaskbar || !Visible) return;
+        progress.Update(Handle, planned.HasValue ? TaskbarProgress.Percent(started, DateTimeOffset.Now, planned.Value) : 0);
     }
 
     internal void RestoreWindow()
@@ -952,6 +1183,7 @@ internal sealed class TimerWindow : ScaledWindow
         if (!Visible) Show();
         if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
         Activate();
+        UpdateProgress();
         if (popup != null) popup.Activate();
     }
 
@@ -959,12 +1191,22 @@ internal sealed class TimerWindow : ScaledWindow
     {
         if (popup != null) return;
         popup = new WarningWindow { Text = Text, Icon = timerIcon, BackColor = surface, ForeColor = ink };
+        popup.Localize(action);
+        for (int i = 0; i < popup.Extend.Length; i++)
+        {
+            int extra = Preferences.Extensions[i];
+            var button = popup.Extend[i];
+            button.FlatAppearance.BorderColor = border;
+            button.FlatAppearance.MouseOverBackColor = tint;
+            button.Click += delegate { Extend(extra); };
+        }
         popup.Stop.BackColor = primary;
-        popup.Stop.Text = plan == null ? Language.Get("Cancel") : Language.Get("SkipAlert");
+        popup.Stop.Text = plan == null ? Language.Get("Cancel") : Language.Get("Skip");
         popup.Stop.Click += delegate {
             if (busy || !planned.HasValue) return;
             if (plan != null) SkipOnce();
-            else Execute("/a", null);
+            else if (Actions.NativeTimer(action)) Execute("/a", null);
+            else SetLocalTimer(null);
         };
         popup.FormClosed += delegate { popup = null; };
         popup.Show();
@@ -981,7 +1223,11 @@ internal sealed class TimerWindow : ScaledWindow
         if (e.CloseReason == CloseReason.UserClosing && (busy || NeedsTray))
         {
             e.Cancel = true;
-            if (!busy) Hide();
+            if (!busy)
+            {
+                if (options != null) options.Close();
+                Hide();
+            }
         }
         base.OnFormClosing(e);
     }
@@ -993,10 +1239,13 @@ internal sealed class TimerWindow : ScaledWindow
             refresh.Dispose();
             if (holding) { requestPower(false); holding = false; }
             if (tray != null) tray.Dispose();
+            if (trayMenu != null) trayMenu.Dispose();
+            progress.Dispose();
             CloseWarning();
         }
         base.Dispose(disposing);
         if (!disposing) return;
+        if (gearFont != null) gearFont.Dispose();
         if (headingFont != null) headingFont.Dispose();
         if (smallFont != null) smallFont.Dispose();
         if (timerIcon != null) timerIcon.Dispose();
@@ -1032,14 +1281,14 @@ internal static class Program
             bool samePath = saved != null && String.Equals(raw, saved.Command(Application.ExecutablePath),
                 StringComparison.OrdinalIgnoreCase);
             if (login && !samePath) return;
-            using (var window = new TimerWindow(s => Task.Run(() => Shutdown.Run(s)), Startup.Save, Power.KeepAwake))
+            using (var window = new TimerWindow(s => Task.Run(() => Actions.Execute(s)), Startup.Save, Power.KeepAwake, Preferences.Load()))
             {
                 IntPtr handle = window.Handle;
                 if (saved != null)
                 {
                     if (!samePath)
                     {
-                        if (MessageBox.Show(Language.Get("Move"),
+                        if (MessageBox.Show(Language.Get(saved.Action.ToString()) + "\r\n" + Language.Get("Move"),
                             window.Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
                         try { Startup.Save(saved); }
                         catch (Exception ex) { MessageBox.Show(ex.Message, window.Text); return; }
@@ -1058,4 +1307,3 @@ internal static class Program
         }
     }
 }
-

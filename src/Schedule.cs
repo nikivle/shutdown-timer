@@ -8,10 +8,11 @@ using Microsoft.Win32;
 internal sealed class WeekPlan
 {
     public readonly int Days, Minute;
+    public readonly TimerAction Action;
     public readonly bool Warn, Awake;
     public readonly DateTime? SkipThrough;
 
-    public WeekPlan(int days, int minute, bool warn, bool awake, DateTime? skipThrough = null)
+    public WeekPlan(int days, int minute, bool warn, bool awake, DateTime? skipThrough = null, TimerAction action = TimerAction.Shutdown)
     {
         if (days < 1 || days > 127 || minute < 0 || minute >= 1440)
             throw new ArgumentOutOfRangeException();
@@ -20,6 +21,7 @@ internal sealed class WeekPlan
         Warn = warn;
         Awake = awake;
         SkipThrough = skipThrough;
+        Action = action;
     }
 
     // Bit zero is Monday. A repeated wall time counts only once per scheduled day.
@@ -57,7 +59,10 @@ internal sealed class WeekPlan
     {
         string command = String.Format(CultureInfo.InvariantCulture, "\"{0}\" --weekly {1} {2} {3} {4}",
             path, Days, Minute, Warn ? 1 : 0, Awake ? 1 : 0);
-        return SkipThrough.HasValue ? command + " " + SkipThrough.Value.ToString("yyyyMMdd", CultureInfo.InvariantCulture) : command;
+        // Keep 1.2 shutdown commands identical, including a stored skip date.
+        if (Action != TimerAction.Shutdown) command += " action=" + (int)Action;
+        if (SkipThrough.HasValue) command += " " + SkipThrough.Value.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+        return command;
     }
 
     public static WeekPlan Parse(string value)
@@ -67,14 +72,20 @@ internal sealed class WeekPlan
         if (end < 2) return null;
         string[] args = value.Substring(end + 1).Trim().Split(' ');
         int days, minute;
-        if ((args.Length != 5 && args.Length != 6) || args[0] != "--weekly" ||
+        if ((args.Length < 5 || args.Length > 7) || args[0] != "--weekly" ||
             !Int32.TryParse(args[1], out days) || days < 1 || days > 127 ||
             !Int32.TryParse(args[2], out minute) || minute < 0 || minute >= 1440 ||
             (args[3] != "0" && args[3] != "1") || (args[4] != "0" && args[4] != "1")) return null;
+        int pos = 5, action = 0;
+        if (args.Length > pos && args[pos].StartsWith("action=", StringComparison.Ordinal))
+        {
+            if (!Int32.TryParse(args[pos++].Substring(7), out action) || action < 1 || action > 4) return null;
+        }
+        if (args.Length > pos + 1) return null;
         DateTime skip = default(DateTime);
-        if (args.Length == 6 && (!DateTime.TryParseExact(args[5], "yyyyMMdd", CultureInfo.InvariantCulture,
+        if (args.Length > pos && (!DateTime.TryParseExact(args[pos], "yyyyMMdd", CultureInfo.InvariantCulture,
             DateTimeStyles.None, out skip) || skip.Year >= 9999)) return null;
-        return new WeekPlan(days, minute, args[3] == "1", args[4] == "1", args.Length == 6 ? skip : (DateTime?)null);
+        return new WeekPlan(days, minute, args[3] == "1", args[4] == "1", args.Length > pos ? skip : (DateTime?)null, (TimerAction)action);
     }
 }
 
@@ -119,12 +130,12 @@ internal enum DueAction { Wait, Warn, Fire, Missed }
 
 internal static class Deadline
 {
-    public static DueAction Check(DateTimeOffset now, DateTimeOffset target, bool weekly, bool warn, bool notified)
+    public static DueAction Check(DateTimeOffset now, DateTimeOffset target, bool managed, bool warn, bool notified, int lead = 60)
     {
         double seconds = (target - now).TotalSeconds;
         if (seconds <= 0)
-            return weekly && seconds > -30 ? DueAction.Fire : DueAction.Missed;
-        if (warn && !notified && seconds <= 60) return DueAction.Warn;
+            return managed && seconds > -30 ? DueAction.Fire : DueAction.Missed;
+        if (warn && !notified && seconds <= lead) return DueAction.Warn;
         return DueAction.Wait;
     }
 }

@@ -6,7 +6,7 @@ using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
-internal static class Verify
+internal static partial class Verify
 {
     [DllImport("user32.dll")] static extern IntPtr GetWindowDpiAwarenessContext(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool AreDpiAwarenessContextsEqual(IntPtr a, IntPtr b);
@@ -28,6 +28,7 @@ internal static class Verify
             Language.Current = Language.All.Single(l => l.Code == "ru");
             TestTime();
             TestWindow();
+            TestFeatures();
             return 0;
         }
         catch (Exception error)
@@ -104,7 +105,7 @@ internal static class Verify
 
     static void CheckLayout(Form form)
     {
-        var items = form.Controls.Cast<Control>().Where(c => c.Visible || form is WarningWindow).ToArray();
+        var items = form.Controls.Cast<Control>().Where(c => c.Visible || form is WarningWindow || form is PreferencesWindow).ToArray();
         foreach (Control item in items)
         {
             if (!form.ClientRectangle.Contains(item.Bounds) ||
@@ -257,7 +258,3 @@ internal static class Verify
         }
     }
 }
-
-
-
-

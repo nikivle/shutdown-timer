@@ -1,5 +1,17 @@
 # Changelog / История изменений
 
+## 1.3.0
+
+- Choose shutdown, restart, sleep, hibernation or lock for any timer or weekly schedule.
+- Add 5, 15 or 30 minutes from the warning or tray. Start and cancel timers from the tray and follow progress on the taskbar.
+- Customize four interval buttons and choose a warning 30 seconds or 1, 5 or 10 minutes in advance.
+- Check GitHub for updates on demand. All 13 languages include the new controls. Schedules from 1.2 remain compatible.
+
+- Для таймера и графика доступны выключение, перезагрузка, сон, гибернация и блокировка ПК.
+- В предупреждении и в трее можно добавить 5, 15 или 30 минут. В трее доступны запуск и отмена, на панели задач виден ход отсчёта.
+- Настраиваются четыре быстрых интервала и предупреждение за 30 секунд, 1, 5 или 10 минут.
+- Проверка обновлений на GitHub запускается вручную. Обновлены все 13 переводов. Сохранена совместимость с графиками из версии 1.2.
+
 ## 1.2.0
 
 - A language menu switches the interface and warnings without resetting an active timer. The selection is saved per Windows user.

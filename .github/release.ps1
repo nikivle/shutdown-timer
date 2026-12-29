@@ -41,8 +41,8 @@ $url = "https://github.com/$repo"
 $notes = @"
 [**Download / Скачать ShutdownTimer.exe**]($url/releases/download/$Tag/ShutdownTimer.exe) · Windows 10 / 11 · MIT
 
-**Save your work. Windows will force applications to close.**
-**Сохраните документы. Windows закроет приложения принудительно.**
+**Save your work before shutdown or restart. Windows will force applications to close.**
+**Перед выключением или перезагрузкой сохраните документы. Windows закроет приложения принудительно.**
 
 ### Changes / Что нового
 
